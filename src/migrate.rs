@@ -103,7 +103,9 @@ fn run_core_migrations(conn: &mut Connection) -> Result<(), String> {
         fk_on.map_err(|e| format!("Failed re-enabling foreign_keys after v3 upgrade: {}", e))?;
 
         let fk_violation: Option<String> = conn
-            .query_row("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))
+            .query_row("PRAGMA foreign_key_check", [], |row| {
+                row.get::<_, String>(0)
+            })
             .optional()
             .map_err(|e| format!("Failed running foreign_key_check after v3 upgrade: {}", e))?;
         if let Some(table) = fk_violation {
@@ -132,7 +134,10 @@ pub fn run_app_migration(
         return Err("app_name cannot be empty".to_string());
     }
     if version <= 0 {
-        return Err(format!("app migration version must be > 0, got {}", version));
+        return Err(format!(
+            "app migration version must be > 0, got {}",
+            version
+        ));
     }
 
     let already: i64 = conn
@@ -141,22 +146,43 @@ pub fn run_app_migration(
             params![app, version],
             |row| row.get(0),
         )
-        .map_err(|e| format!("Failed checking app_migrations for {} v{}: {}", app, version, e))?;
+        .map_err(|e| {
+            format!(
+                "Failed checking app_migrations for {} v{}: {}",
+                app, version, e
+            )
+        })?;
     if already > 0 {
         return Ok(false);
     }
 
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("Failed starting app migration tx ({} v{}): {}", app, version, e))?;
-    tx.execute_batch(sql)
-        .map_err(|e| format!("Failed executing app migration ({} v{}): {}", app, version, e))?;
+    let tx = conn.transaction().map_err(|e| {
+        format!(
+            "Failed starting app migration tx ({} v{}): {}",
+            app, version, e
+        )
+    })?;
+    tx.execute_batch(sql).map_err(|e| {
+        format!(
+            "Failed executing app migration ({} v{}): {}",
+            app, version, e
+        )
+    })?;
     tx.execute(
         "INSERT INTO app_migrations (app_name, version, applied_at) VALUES (?1, ?2, ?3)",
         params![app, version, now_iso()],
     )
-    .map_err(|e| format!("Failed recording app migration ({} v{}): {}", app, version, e))?;
-    tx.commit()
-        .map_err(|e| format!("Failed committing app migration ({} v{}): {}", app, version, e))?;
+    .map_err(|e| {
+        format!(
+            "Failed recording app migration ({} v{}): {}",
+            app, version, e
+        )
+    })?;
+    tx.commit().map_err(|e| {
+        format!(
+            "Failed committing app migration ({} v{}): {}",
+            app, version, e
+        )
+    })?;
     Ok(true)
 }

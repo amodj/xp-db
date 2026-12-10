@@ -33,8 +33,8 @@ pub fn register_ext_namespace(
         .collect();
     let fields_json = serde_json::to_string(&fields_owned)
         .map_err(|e| format!("Failed to serialize indexed_fields: {}", e))?;
-    let policy_json = serde_json::to_string(policy)
-        .map_err(|e| format!("Failed to serialize policy: {}", e))?;
+    let policy_json =
+        serde_json::to_string(policy).map_err(|e| format!("Failed to serialize policy: {}", e))?;
     let ts = db::now_iso();
 
     conn.execute(

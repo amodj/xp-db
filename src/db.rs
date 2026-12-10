@@ -101,7 +101,12 @@ pub fn insert_memory_tx(tx: &Connection, mem: &NewMemory) -> Result<i64, String>
             "INSERT OR IGNORE INTO memory_scopes (memory_id, dim, value) VALUES (?1, ?2, ?3)",
             params![id, s.dim, s.value],
         )
-        .map_err(|e| format!("Failed to insert memory scope ({}, {}): {}", s.dim, s.value, e))?;
+        .map_err(|e| {
+            format!(
+                "Failed to insert memory scope ({}, {}): {}",
+                s.dim, s.value, e
+            )
+        })?;
     }
 
     Ok(id)
@@ -271,7 +276,9 @@ pub fn list_memories_by_scopes(
         .prepare(&sql)
         .map_err(|e| format!("Failed to prepare list_memories: {}", e))?;
     let ids: Vec<i64> = stmt
-        .query_map(rusqlite::params_from_iter(params_vec.iter()), |row| row.get(0))
+        .query_map(rusqlite::params_from_iter(params_vec.iter()), |row| {
+            row.get(0)
+        })
         .map_err(|e| format!("Failed to query memories: {}", e))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to read memory id: {}", e))?;
@@ -323,9 +330,22 @@ pub fn snapshot_version(tx: &Connection, memory_id: i64, reason: &str) -> Result
         .query_row(
             "SELECT title, body, status, strength, attrs FROM memories WHERE id = ?1",
             params![memory_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
         )
-        .map_err(|e| format!("Failed to read memory {} for version snapshot: {}", memory_id, e))?;
+        .map_err(|e| {
+            format!(
+                "Failed to read memory {} for version snapshot: {}",
+                memory_id, e
+            )
+        })?;
 
     let mut stmt = tx
         .prepare(
@@ -440,7 +460,11 @@ pub fn update_memory_in(
     Ok(())
 }
 
-pub fn replace_scopes(conn: &Connection, memory_id: i64, scopes: &[ScopeTag]) -> Result<(), String> {
+pub fn replace_scopes(
+    conn: &Connection,
+    memory_id: i64,
+    scopes: &[ScopeTag],
+) -> Result<(), String> {
     conn.execute(
         "DELETE FROM memory_scopes WHERE memory_id = ?1",
         params![memory_id],
@@ -555,7 +579,12 @@ pub fn upsert_scope_activity_at(
            SET last_active_at = MAX(last_active_at, excluded.last_active_at)",
         params![dim, value, at],
     )
-    .map_err(|e| format!("Failed to upsert scope_activity ({}, {}): {}", dim, value, e))?;
+    .map_err(|e| {
+        format!(
+            "Failed to upsert scope_activity ({}, {}): {}",
+            dim, value, e
+        )
+    })?;
     Ok(())
 }
 
@@ -779,16 +808,16 @@ mod tests {
         retire_sources(&tx, winner, &[s1], "consolidated_from").unwrap();
         tx.commit().unwrap();
 
-        assert_eq!(get_memory(&conn, s1).unwrap().unwrap().status, STATUS_RETIRED);
+        assert_eq!(
+            get_memory(&conn, s1).unwrap().unwrap().status,
+            STATUS_RETIRED
+        );
         assert_eq!(get_version_count(&conn, s1).unwrap(), 1);
     }
 
     #[test]
     fn lossless_v1_and_v2_upgrade_preserves_legacy_rows_and_ext_and_passes_fk_check() {
-        let tmp = std::env::temp_dir().join(format!(
-            "xp_db_v1_upgrade_{}.db",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("xp_db_v1_upgrade_{}.db", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
 
         // Build an authentic legacy v1 SQLite DB with sessions, categories, scope_hint, session_id, embedding.
@@ -887,7 +916,10 @@ mod tests {
         assert_eq!(rec.attrs["_legacy_scope_hint"], "habitual");
         assert_eq!(rec.attrs["_legacy_session_id"], "sess-42");
         assert_eq!(rec.attrs["source_project"], "demo");
-        assert_eq!(get_embedding_blob(&conn, 7).unwrap(), Some(vec![1, 2, 3, 4]));
+        assert_eq!(
+            get_embedding_blob(&conn, 7).unwrap(),
+            Some(vec![1, 2, 3, 4])
+        );
         assert_eq!(
             rec.scopes,
             vec![ScopeTag {
@@ -896,28 +928,36 @@ mod tests {
             }]
         );
 
-        // Legacy sessions and categories tables stayed intact for Patina to adopt.
+        // Legacy sessions and categories tables stayed intact for the owning app to adopt.
         let sess_cnt: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sessions WHERE id = 'sess-42'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM sessions WHERE id = 'sess-42'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(sess_cnt, 1);
         let cat_cnt: i64 = conn
-            .query_row("SELECT COUNT(*) FROM memory_categories WHERE memory_id = 7", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM memory_categories WHERE memory_id = 7",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(cat_cnt, 1);
 
         // Extensions work immediately on the upgraded DB.
-        register_ext_namespace(&conn, "graft.code", &["project", "symbol_id"], &json!({})).unwrap();
+        register_ext_namespace(&conn, "sample.ext", &["project", "symbol_id"], &json!({})).unwrap();
         set_memory_ext(
             &mut conn,
             7,
-            "graft.code",
+            "sample.ext",
             &json!({"project": "demo", "symbol_id": ["sym_a"]}),
         )
         .unwrap();
         let hits = query_memories_by_ext(
             &conn,
-            "graft.code",
+            "sample.ext",
             &[("symbol_id", &["sym_a".to_string()])],
             Some("active"),
         )
