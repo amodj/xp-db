@@ -3,11 +3,12 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::fs;
 use std::path::Path;
 
-pub const CORE_SCHEMA_VERSION: i64 = 3;
+pub const CORE_SCHEMA_VERSION: i64 = 4;
 
 const MIGRATION_001_CORE: &str = include_str!("../migrations/001_core.sql");
 const MIGRATION_002_LEGACY_EXT: &str = include_str!("../migrations/002_extensions.sql");
 const MIGRATION_003_SEPARATION: &str = include_str!("../migrations/003_core_separation.sql");
+const MIGRATION_004_TELEMETRY: &str = include_str!("../migrations/004_telemetry.sql");
 
 fn configure_and_migrate(conn: &mut Connection) -> Result<(), String> {
     conn.execute_batch(
@@ -69,7 +70,7 @@ fn run_core_migrations(conn: &mut Connection) -> Result<(), String> {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|e| format!("Failed to re-read user_version: {}", e))?;
 
-    if current < CORE_SCHEMA_VERSION {
+    if current < 3 {
         // SQLite requires disabling foreign_keys outside the transaction before rebuilding parent tables.
         conn.execute_batch("PRAGMA foreign_keys = OFF;")
             .map_err(|e| format!("Failed disabling foreign_keys for v3 upgrade: {}", e))?;
@@ -114,6 +115,20 @@ fn run_core_migrations(conn: &mut Connection) -> Result<(), String> {
                 table
             ));
         }
+    }
+
+    let current: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to re-read user_version before v4: {}", e))?;
+
+    if current < 4 {
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed starting v3->v4 upgrade transaction: {}", e))?;
+        tx.execute_batch(MIGRATION_004_TELEMETRY)
+            .map_err(|e| format!("Failed running 004_telemetry.sql: {}", e))?;
+        tx.commit()
+            .map_err(|e| format!("Failed committing v3->v4 upgrade: {}", e))?;
     }
 
     Ok(())
