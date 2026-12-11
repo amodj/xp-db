@@ -893,6 +893,10 @@ mod tests {
                        value TEXT NOT NULL, last_active_at TEXT NOT NULL,
                        PRIMARY KEY (dim, value)
                      );
+                     CREATE VIEW memory_stats AS
+                     SELECT memory_id,
+                            SUM(kind='loaded') AS loaded
+                     FROM events GROUP BY memory_id;
                      INSERT INTO sessions (id, started_at, scan_status) VALUES ('sess-42', '2026-01-01T00:00:00Z', 'done');
                      INSERT INTO memories (id, kind, title, body, status, origin, strength, scope_hint, session_id, embedding, attrs, created_at, updated_at)
                      VALUES (7, 'preference', 'Keep concise', 'Be brief.', 'active', 'experience', 0.9, 'habitual', 'sess-42', X'01020304', '{\"source_project\":\"demo\"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');

@@ -78,8 +78,44 @@ fn run_core_migrations(conn: &mut Connection) -> Result<(), String> {
             let tx = conn
                 .transaction()
                 .map_err(|e| format!("Failed starting v2->v3 upgrade transaction: {}", e))?;
+
+            // Snapshot and temporarily drop any existing app views (e.g. `memory_stats`) so
+            // SQLite's `ALTER TABLE ... RENAME TO` view validator does not fail while parent
+            // tables are being rebuilt atomically inside this transaction.
+            let saved_views: Vec<(String, String)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT name, sql FROM sqlite_master
+                         WHERE type = 'view' AND sql IS NOT NULL",
+                    )
+                    .map_err(|e| format!("Failed listing views before v3 upgrade: {}", e))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(|e| format!("Failed reading views before v3 upgrade: {}", e))?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r.map_err(|e| format!("Failed decoding view row: {}", e))?);
+                }
+                out
+            };
+            for (name, _) in &saved_views {
+                let escaped = name.replace('"', "\"\"");
+                tx.execute_batch(&format!("DROP VIEW IF EXISTS \"{}\";", escaped))
+                    .map_err(|e| {
+                        format!("Failed dropping view '{}' before v3 upgrade: {}", name, e)
+                    })?;
+            }
+
             tx.execute_batch(MIGRATION_003_SEPARATION)
                 .map_err(|e| format!("Failed running 003_core_separation.sql: {}", e))?;
+
+            for (name, create_sql) in &saved_views {
+                tx.execute_batch(create_sql).map_err(|e| {
+                    format!("Failed restoring view '{}' after v3 upgrade: {}", name, e)
+                })?;
+            }
 
             // Drop legacy `statuses` enum table only if no legacy `categories` table still references it.
             let has_categories: i64 = tx
